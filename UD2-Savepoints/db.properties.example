@@ -1,0 +1,3 @@
+db.url=jdbc:mysql://localhost:3306/academia_sp
+db.user=root
+db.password=root
