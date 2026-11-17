@@ -77,9 +77,33 @@ public class Ejercicio3 {
                 
                 //--------------------------------------------------------------
                 
+                //------------PASO 3. BLOQUE 2: cobro con spPago----------------
                 
-                
-                
+                Savepoint spPago = con.setSavepoint("spPago");
+                boolean pagada;
+                try {
+                    // TODO: UPDATE alumno SET saldo = saldo - ? WHERE id = ? AND saldo >= ?
+                    psCobro.setBigDecimal(1, precio);
+                    psCobro.setInt(2,idMatricula);
+                    psCobro.setBigDecimal(3, precio);
+                    
+                     // (si != 1 -> throw new SQLException("Saldo insuficiente"))
+                    if(psCobro.executeLargeUpdate() != 1){
+                        throw new SQLException("Saldo insuficiente");
+                    }
+
+                    
+                    // TODO: INSERT INTO pago (id_matricula, importe, fecha)
+                    
+                    // TODO: UPDATE matricula SET estado = 'PAGADA' WHERE id = ?
+                    
+                    pagada = true;
+                } catch (SQLException ex) {
+                    con.rollback(spPago);
+                    pagada = false;
+                    System.out.println(" Pago no realizado: " + ex.getMessage());
+                }
+
             }catch(SQLException ex){
                 con.rollback();
 
