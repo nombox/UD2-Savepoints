@@ -29,88 +29,116 @@ public class Ejercicio3 {
                 + " WHERE id = ? AND stock > 0";
         String sqlEntrega = "INSERT INTO entrega_material (id_matricula, id_material, fecha)"
                 + " VALUES (?, ?, ?)";
-        
-        try(Connection con = ConexionBD.getConnection()){
+
+        try (Connection con = ConexionBD.getConnection()) {
             con.setAutoCommit(false);
-            
-            try(PreparedStatement psPrecio = con.prepareStatement(sqlPrecio);
-                PreparedStatement psMatricula = con.prepareStatement(sqlMatricula, Statement.RETURN_GENERATED_KEYS);
-                PreparedStatement psPlaza = con.prepareStatement(sqlPlaza);
-                PreparedStatement psCobro = con.prepareStatement(sqlCobro);
-                PreparedStatement psPago = con.prepareStatement(sqlPago);
-                PreparedStatement psPagada = con.prepareStatement(sqlPagada);
-                PreparedStatement psStock = con.prepareStatement(sqlStock);
-                PreparedStatement psEntrega = con.prepareStatement(sqlEntrega);
-                    ){
+
+            try (PreparedStatement psPrecio = con.prepareStatement(sqlPrecio); PreparedStatement psMatricula = con.prepareStatement(sqlMatricula, Statement.RETURN_GENERATED_KEYS); PreparedStatement psPlaza = con.prepareStatement(sqlPlaza); PreparedStatement psCobro = con.prepareStatement(sqlCobro); PreparedStatement psPago = con.prepareStatement(sqlPago); PreparedStatement psPagada = con.prepareStatement(sqlPagada); PreparedStatement psStock = con.prepareStatement(sqlStock); PreparedStatement psEntrega = con.prepareStatement(sqlEntrega);) {
                 //----------------------BLOQUE 1:-------------------------------
                 //Paso 1. Leer el precio del curso
                 BigDecimal precio = null;
                 psPrecio.setInt(1, idCurso);
-                
-                try(ResultSet rs = psPrecio.executeQuery()){
-                    if(!rs.next()){
+
+                try (ResultSet rs = psPrecio.executeQuery()) {
+                    if (!rs.next()) {
                         throw new SQLException("El curso" + idCurso + " no existe");
-                    } else{                        
+                    } else {
                         precio = rs.getBigDecimal("precio");
-                    } 
+                    }
                 }
-                
+
                 //Paso 2. Bloque 1: matricula
-                
                 psMatricula.setInt(1, idAlumno);
                 psMatricula.setInt(2, idCurso);
                 psMatricula.setObject(3, LocalDate.now());
-                
+
                 int idMatricula;
-                
-                try(ResultSet rs = psMatricula.getGeneratedKeys()){
+                psMatricula.executeUpdate();
+
+                try (ResultSet rs = psMatricula.getGeneratedKeys()) {
                     rs.next();
-                       idMatricula = rs.getInt(1);
+                    idMatricula = rs.getInt(1);
                 }
-                
+
                 //UPDATE a plazas
-                psPlaza.setInt(1, idMatricula);
-                
-                if(psPlaza.executeUpdate() ==0){
+                psPlaza.setInt(1, idCurso);
+
+                if (psPlaza.executeUpdate() == 0) {
                     throw new SQLException("No hay más plazas"); //Creo que eso significa el update
                 }
-                
+
                 //--------------------------------------------------------------
-                
                 //------------PASO 3. BLOQUE 2: cobro con spPago----------------
-                
                 Savepoint spPago = con.setSavepoint("spPago");
                 boolean pagada;
                 try {
                     // TODO: UPDATE alumno SET saldo = saldo - ? WHERE id = ? AND saldo >= ?
                     psCobro.setBigDecimal(1, precio);
-                    psCobro.setInt(2,idMatricula);
+                    psCobro.setInt(2, idAlumno);
                     psCobro.setBigDecimal(3, precio);
-                    
-                     // (si != 1 -> throw new SQLException("Saldo insuficiente"))
-                    if(psCobro.executeLargeUpdate() != 1){
+
+                    // (si != 1 -> throw new SQLException("Saldo insuficiente"))
+                    if (psCobro.executeLargeUpdate() != 1) {
                         throw new SQLException("Saldo insuficiente");
                     }
 
-                    
                     // TODO: INSERT INTO pago (id_matricula, importe, fecha)
-                    
+                    psPago.setInt(1, idMatricula);
+                    psPago.setBigDecimal(2, precio);
+                    psPago.setObject(3, LocalDate.now());
+                    psPago.executeUpdate();
+
                     // TODO: UPDATE matricula SET estado = 'PAGADA' WHERE id = ?
-                    
+                    psPagada.setInt(1, idMatricula);
+                    psPagada.executeUpdate();
                     pagada = true;
+                    
+
                 } catch (SQLException ex) {
                     con.rollback(spPago);
                     pagada = false;
                     System.out.println(" Pago no realizado: " + ex.getMessage());
                 }
 
-            }catch(SQLException ex){
-                con.rollback();
+                //------------------PASO 4. BLOQUE 3: SPKIT---------------------
+                boolean conKit = false;
+                if (pagada) {
+                    Savepoint spKit = con.setSavepoint("spKit");
+                    
+                    try {
+                        //UPDATE material SET stock = stock - 1 WHERE id = ? AND stock > 0
+                        psStock.setInt(1, ID_KIT);
+                        
+                        if(psStock.executeUpdate() == 0){
+                            throw new SQLException("No hay material disponible");
+                        }
+                        
+                        //Insert en enrega_material
+                        //String sqlEntrega = "INSERT INTO entrega_material (id_matricula, id_material, fecha) VALUES (?, ?, ?)";
+                        psEntrega.setInt(1, idMatricula);
+                        psEntrega.setInt(2, ID_KIT);
+                        psEntrega.setObject(3, LocalDate.now());
+                        psEntrega.executeUpdate();
+                        conKit = true;
 
-            }finally{
+                    } catch (SQLException ex) {
+                        con.rollback(spKit);
+                        conKit = false;
+
+                    }
+                }
+                
+                con.commit();
+                System.out.printf("Matrícula %d guardada | %s | %s%n", idMatricula, pagada ? "PAGADA" : "PENDIENTE_PAGO", conKit ? "con kit" : "sin kit");
+
+            } catch (SQLException ex) {
+                con.rollback();
+                System.out.println("Matricula cancelada: "+ex.getMessage());
+
+            } finally {
                 con.setAutoCommit(true);
             }
-            
+
         }//try de connection
     }
 
